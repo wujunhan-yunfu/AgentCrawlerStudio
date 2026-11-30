@@ -25,6 +25,21 @@ def test_resolve_base_url():
     assert resolve_base_url(cfg) is None
 
 
+def test_llm_default_headers_disable_zstd():
+    from backend.services.agent.core.llm import llm_default_headers
+
+    headers = llm_default_headers()
+    # 网关可能错误标记 zstd, 客户端不能声明支持, 否则 httpx 解码会抛
+    # DecodingError: zstd decompressor error: Unknown frame descriptor
+    assert "zstd" not in headers["Accept-Encoding"]
+    # br 需要 brotli 解码器(brotli 已是项目依赖), 安装后 CDN 的 brotli 响应才能被解压
+    assert headers["Accept-Encoding"] == "gzip, deflate, br"
+
+    import httpx._decoders as decoders
+
+    assert "br" in decoders.SUPPORTED_DECODERS, "brotli 解码器缺失, 模型请求不能声明 br"
+
+
 def test_build_chat_model_no_key():
     from backend.services.agent.core.llm import build_chat_model
 
@@ -61,6 +76,9 @@ def test_build_chat_model(monkeypatch):
     assert captured["model"] == "deepseek-v4-flash"
     assert captured["temperature"] == 0.5
     assert captured["base_url"] == "https://api.deepseek.com/v1"
+    accept_encoding = captured["default_headers"]["Accept-Encoding"]
+    assert "zstd" not in accept_encoding
+    assert "gzip" in accept_encoding
 
 
 # --------------------------------------------------------------------------- fs

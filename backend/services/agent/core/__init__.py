@@ -15,7 +15,7 @@ from .fs import (
     agent_sanitize,
     agent_virtual_path,
 )
-from .llm import build_chat_model, resolve_base_url
+from .llm import build_chat_model, llm_default_headers, resolve_base_url
 from .text import cap_text, collapse_cr
 
 __all__ = [
@@ -27,6 +27,7 @@ __all__ = [
     "agent_sanitize",
     "agent_virtual_path",
     "build_chat_model",
+    "llm_default_headers",
     "resolve_base_url",
     "cap_text",
     "collapse_cr",

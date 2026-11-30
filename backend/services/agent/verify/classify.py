@@ -256,7 +256,7 @@ class Classifier:
         from langchain_openai import ChatOpenAI
         from pydantic import SecretStr
 
-        from ..core.llm import _PROVIDER_BASE_URLS
+        from ..core.llm import _PROVIDER_BASE_URLS, llm_default_headers
 
         base = (self.cfg.verify_vision_base_url or "").strip() or _PROVIDER_BASE_URLS.get(
             (self.cfg.verify_vision_provider or "").strip() or "openai"
@@ -267,6 +267,7 @@ class Classifier:
             base_url=base,
             temperature=0.0,
             timeout=120,
+            default_headers=llm_default_headers(),
         )
 
         async def _fn(evidence_text: str, image: bytes | None) -> Any:

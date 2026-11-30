@@ -5,6 +5,7 @@ requires-python = ">=3.12,<3.15"
 dependencies = [
     "beautifulsoup4>=4.15.0",
     "black>=26.10.1",
+    "brotli>=1.1",
     "deepagents>=0.7.28",
     "fastapi>=0.150.0",
     "httpx>=0.28.1",
