@@ -184,6 +184,10 @@ def build_browser_tools(session: AgentSession, bridge: BrowserBridge) -> list:
         `await save_page()`; verify_check 用 `async with verify_check() as vc:` 包裹),
         顶层 await 直接可用。小范围验证/试错优先用 debug_code
         只跑最小代码块, 代码块拼接完成后再用本工具整体运行确认与正式抓取。
+        **验证/跑通测试严禁全量运行**: 列表 ≤2 页(或 ≤20 条)、详情 ≤5 条、请求尽量
+        ≤20 次; 存在多类型(多栏目/多分类/多套模板)时每种各抽 2~3 条; 循环/分页用
+        limit_items 或显式上限截断; 只有用户明确要求"正式跑全量"时才可全量。
+        多次"分批"验证也算变相全量, 同样要按抽样量控制。
         人机验证(滑块/我是真人/点选等)运行期过检: 把易触发验证的动作(登录提交、
         翻页/加载更多等)包进 `async with verify_check(...)`——触发即在运行中自动尝试通过,
         不弹窗; 限次未过抛 VerificationFailed 结束本次运行; 按页降级用外层

@@ -45,6 +45,29 @@ async def test_build_tools_returns_all():
     assert len(tools) == 18
 
 
+def test_validation_is_sampling_based():
+    """验证/跑通必须小范围抽样, 多类型按类型抽样, 不得全量运行。"""
+    from backend.services.agent.bridge import BrowserBridge
+    from backend.services.agent.prompts import SYSTEM_PROMPT
+    from backend.services.agent.tools import build_tools
+
+    assert "小范围抽样" in SYSTEM_PROMPT
+    assert "严禁全量运行" in SYSTEM_PROMPT
+    assert "每种类型至少各抽 2~3 条" in SYSTEM_PROMPT
+
+    tools = {
+        t.name: t
+        for t in build_tools(
+            make_session(), BrowserBridge(FakeStream()), editor=EditorState()
+        )
+    }
+    for name in ("browser_run_code", "debug_code"):
+        desc = tools[name].description
+        assert "严禁全量运行" in desc
+        assert "每种各抽 2~3 条" in desc
+    assert "验证阶段须小范围抽样" in tools["record_plan"].description
+
+
 # --------------------------------------------------------------------------- build_agent
 
 

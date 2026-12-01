@@ -19,7 +19,8 @@ def build_planning_tools(session: AgentSession) -> list:
         """记录意图分析与爬取规划, 会展示在前端任务面板, 并约束你的执行流程。
 
         复杂任务动手前必须先调用一次。传入 JSON 字符串, 字段包括:
-        goal(目标), candidate_sites(候选爬取网站及理由), scope(爬取范围/页数/条数),
+        goal(目标), candidate_sites(候选爬取网站及理由), scope(爬取范围/页数/条数;
+        验证阶段须小范围抽样, 多类型时每种各抽 2~3 条, 全量仅在用户明确要求时执行),
         method(爬取方式: http 或 browser), login_required(是否需要登录),
         data_fields(要提取的字段), steps(执行步骤)。steps 的每一条用一句话描述一个
         可独立验证的动作, 必须完整覆盖整个任务; 之后严格按 steps 的顺序逐步执行,

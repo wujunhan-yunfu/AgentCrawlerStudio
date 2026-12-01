@@ -51,6 +51,9 @@ def build_editor_tools(
         临时脚本不会影响前端编辑器内容。脚本为 async 风格, 使用 page/context/
         browser 及内置函数时需加 await(如 `await page.goto(url)`)。
         调试片段输出保持精简(只 print 关键结果/断言即可), 不需要加进度条。
+        验证/跑通测试必须小范围抽样, 严禁全量运行: 列表 ≤2 页(或 ≤20 条)、详情 ≤5 条,
+        存在多类型(多栏目/多分类/多套模板)时每种各抽 2~3 条; 循环/分页用 limit_items
+        或显式上限截断, 不要为了验证把整站/全量数据跑一遍。
         Args:
             code: Python 源码字符串, 可直接使用内置浏览器对象与函数。
             filename: 可选临时脚本文件名(默认自动生成 debug_*.py)。
