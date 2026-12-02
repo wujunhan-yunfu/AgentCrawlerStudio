@@ -60,6 +60,11 @@
   --run-start: #4fc1ff;
   --run-ok: #4caf50;
   --run-fail: #f56565;
+  /* 输出栏查找高亮 */
+  --find-match-bg: rgba(234, 92, 0, 0.33);
+  --find-match-border: rgba(234, 92, 0, 0.55);
+  --find-match-active-bg: #9e6a03;
+  --find-match-active-fg: #ffffff;
   /* ---- opencode Agent 色板 ---- */
   --oc-bg: #0a0a0a;
   --oc-panel: #141414;
@@ -140,6 +145,10 @@
   --run-start: #0b76d0;
   --run-ok: #1a7f37;
   --run-fail: #d13438;
+  --find-match-bg: rgba(234, 92, 0, 0.22);
+  --find-match-border: rgba(234, 92, 0, 0.45);
+  --find-match-active-bg: #f2b36b;
+  --find-match-active-fg: #1f1f1f;
   --oc-bg: #ffffff;
   --oc-panel: #f6f6f6;
   --oc-element: #ffffff;
@@ -569,6 +578,157 @@ body.resizing .output-corner-handle {
 
 .panel-hidden {
   display: none;
+}
+
+/* 输出栏查找框 (Ctrl+F, 仿 VSCode 编辑器查找小组件) */
+.output-find {
+  position: absolute;
+  top: 6px;
+  right: 22px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  background: var(--panel-bg);
+  border: 1px solid var(--vscode-border-strong);
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+}
+
+[data-theme="light"] .output-find {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+
+.output-find-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 220px;
+  height: 22px;
+  padding: 0 6px;
+  margin-right: 2px;
+  background: var(--editor-bg);
+  border: 1px solid var(--vscode-border);
+  border-radius: 2px;
+}
+
+.output-find-input-wrap:focus-within {
+  border-color: var(--vscode-accent);
+}
+
+.output-find-input-wrap.invalid {
+  border-color: var(--status-error);
+}
+
+.output-find-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--fg-input);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 12px;
+}
+
+.output-find-input::placeholder {
+  color: var(--fg-faint);
+}
+
+.output-find-count {
+  flex: none;
+  color: var(--fg-dim);
+  font-size: 11px;
+  white-space: nowrap;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  user-select: none;
+}
+
+.output-find-input-wrap.invalid .output-find-count {
+  color: var(--status-error);
+}
+
+.output-find-toggle,
+.output-find-nav,
+.output-find-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  min-width: 22px;
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.output-find-nav {
+  font-size: 13px;
+  color: var(--fg-subtle);
+}
+
+.output-find-toggle:hover,
+.output-find-nav:hover,
+.output-find-close:hover {
+  background: var(--hover-bg);
+  color: var(--fg-bright);
+}
+
+.output-find-toggle.active {
+  background: rgba(0, 122, 204, 0.35);
+  color: var(--fg-bright);
+  outline: 1px solid var(--vscode-accent);
+  outline-offset: -1px;
+}
+
+.output-find-nav:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: transparent;
+}
+
+.output-find-close {
+  margin-left: 2px;
+}
+
+/* "全字匹配" 图标: ab 下方一条短横线 */
+.find-whole {
+  position: relative;
+  display: inline-block;
+  padding-bottom: 3px;
+  font-size: 11px;
+}
+
+.find-whole-mark {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 0;
+  height: 1px;
+  background: currentColor;
+}
+
+.output-bar .output .find-hit,
+.output-bar .output .find-hit.active {
+  color: inherit;
+  background: var(--find-match-bg);
+  border-radius: 2px;
+}
+
+.output-bar .output .find-hit.active {
+  background: var(--find-match-active-bg);
+  color: var(--find-match-active-fg);
+  box-shadow: 0 0 0 1px var(--find-match-border);
 }
 
 /* 浏览器控制台子菜单 (Elements/Console/Network/Application) */

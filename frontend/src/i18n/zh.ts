@@ -81,6 +81,16 @@ export const zh = {
   "output.path": "路径: {path}",
   "output.noProblems": "没有检测到问题。",
   "output.jumpProblem": "点击跳转到代码位置",
+  "output.findPlaceholder": "在输出中查找",
+  "output.findMatchCase": "区分大小写",
+  "output.findWholeWord": "全字匹配",
+  "output.findRegex": "使用正则表达式",
+  "output.findPrevious": "上一个匹配项 (Shift+Enter)",
+  "output.findNext": "下一个匹配项 (Enter)",
+  "output.findClose": "关闭查找 (Esc)",
+  "output.findCount": "{current} / {total}",
+  "output.findNoResults": "无结果",
+  "output.findInvalidRegex": "无效的正则表达式",
 
   "dev.console": "控制台",
 

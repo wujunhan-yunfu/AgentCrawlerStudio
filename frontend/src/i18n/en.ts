@@ -85,6 +85,16 @@ export const en: Record<MessageKey, string> = {
   "output.path": "Path: {path}",
   "output.noProblems": "No problems detected.",
   "output.jumpProblem": "Click to jump to code location",
+  "output.findPlaceholder": "Find in output",
+  "output.findMatchCase": "Match Case",
+  "output.findWholeWord": "Match Whole Word",
+  "output.findRegex": "Use Regular Expression",
+  "output.findPrevious": "Previous Match (Shift+Enter)",
+  "output.findNext": "Next Match (Enter)",
+  "output.findClose": "Close Find (Esc)",
+  "output.findCount": "{current} of {total}",
+  "output.findNoResults": "No results",
+  "output.findInvalidRegex": "Invalid regular expression",
 
   "dev.console": "Console",
 

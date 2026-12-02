@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import * as monaco from "monaco-editor";
 import { useI18n, type MessageKey } from "../i18n";
 import type { ConsoleMessage } from "../hooks/useConsole";
@@ -43,6 +44,58 @@ const SEVERITY_LABEL: Record<number, MessageKey> = {
   [monaco.MarkerSeverity.Hint]: "output.sevHint",
 };
 
+// 查找命中的虚拟行号: 输出行使用其在 output 数组中的下标, pending / error 使用负数
+const PENDING_LINE = -1;
+const ERROR_LINE = -2;
+const MAX_FIND_MATCHES = 5000;
+
+interface FindMatch {
+  line: number;
+  start: number;
+  end: number;
+}
+
+interface FindOptions {
+  caseSensitive: boolean;
+  wholeWord: boolean;
+  regex: boolean;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// 编译查找表达式; 空查询或非法正则返回 null
+function buildFindRegExp(query: string, opts: FindOptions): RegExp | null {
+  if (!query) return null;
+  let source = opts.regex ? query : escapeRegExp(query);
+  if (opts.wholeWord) {
+    // 同时把 CJK 字符视为单词字符, 避免对中文查询做全字匹配时永远无结果
+    const wordChar = "\\w\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff";
+    source = `(?<![${wordChar}])(?:${source})(?![${wordChar}])`;
+  }
+  try {
+    return new RegExp(source, opts.caseSensitive ? "g" : "gi");
+  } catch {
+    return null;
+  }
+}
+
+function findInText(text: string, re: RegExp, line: number): FindMatch[] {
+  const out: FindMatch[] = [];
+  re.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    if (m[0].length === 0) {
+      re.lastIndex += 1;
+      continue;
+    }
+    out.push({ line, start: m.index, end: m.index + m[0].length });
+    if (out.length >= MAX_FIND_MATCHES) break;
+  }
+  return out;
+}
+
 export default function OutputBar({
   height,
   onResize,
@@ -73,6 +126,48 @@ export default function OutputBar({
   const [menuOpen, setMenuOpen] = useState(false);
   const [expandedSaved, setExpandedSaved] = useState<Set<string>>(new Set());
 
+  // ---- 输出栏查找 (Ctrl+F, 默认不区分大小写 / 非正则 / 非全字匹配) ----
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findCase, setFindCase] = useState(false);
+  const [findWhole, setFindWhole] = useState(false);
+  const [findRegex, setFindRegex] = useState(false);
+  const [activeMatch, setActiveMatch] = useState(0);
+
+  const findRegExp = useMemo(
+    () =>
+      buildFindRegExp(findQuery, {
+        caseSensitive: findCase,
+        wholeWord: findWhole,
+        regex: findRegex,
+      }),
+    [findQuery, findCase, findWhole, findRegex],
+  );
+  const findInvalid = findQuery !== "" && findRegExp === null;
+
+  const findMatches = useMemo(() => {
+    if (!findOpen || !findRegExp) return [];
+    const acc: FindMatch[] = [];
+    output.forEach((line, i) => {
+      if (line.kind === "marker") return;
+      acc.push(...findInText(line.text, findRegExp, i));
+    });
+    if (pending) acc.push(...findInText(pending.text, findRegExp, PENDING_LINE));
+    if (error) acc.push(...findInText(error, findRegExp, ERROR_LINE));
+    return acc;
+  }, [findOpen, findRegExp, output, pending, error]);
+
+  const matchesByLine = useMemo(() => {
+    const map = new Map<number, { match: FindMatch; index: number }[]>();
+    findMatches.forEach((match, index) => {
+      const list = map.get(match.line) ?? [];
+      list.push({ match, index });
+      map.set(match.line, list);
+    });
+    return map;
+  }, [findMatches]);
+
   const toggleSaved = (id: string) => {
     setExpandedSaved((prev) => {
       const next = new Set(prev);
@@ -80,6 +175,50 @@ export default function OutputBar({
       else next.add(id);
       return next;
     });
+  };
+
+  const openFind = () => {
+    setFindOpen(true);
+    // 与 VSCode 一致: 打开时用输出区的单行选中文本预填查找框
+    const selection = window.getSelection()?.toString() ?? "";
+    if (selection && selection.length <= 200 && !selection.includes("\n")) {
+      setFindQuery(selection);
+    }
+    requestAnimationFrame(() => findInputRef.current?.select());
+  };
+
+  const closeFind = () => {
+    setFindOpen(false);
+    findInputRef.current?.blur();
+  };
+
+  const stepMatch = (delta: number) => {
+    if (findMatches.length === 0) return;
+    setActiveMatch((prev) => (prev + delta + findMatches.length) % findMatches.length);
+  };
+
+  // 按行渲染查找高亮, 命中的片段用 <mark> 包裹以便定位与滚动
+  const renderFindText = (text: string, line: number): ReactNode => {
+    if (!findOpen || !findRegExp) return text;
+    const hits = matchesByLine.get(line);
+    if (!hits || hits.length === 0) return text;
+    const parts: ReactNode[] = [];
+    let cursor = 0;
+    for (const { match, index } of hits) {
+      if (match.start > cursor) parts.push(text.slice(cursor, match.start));
+      parts.push(
+        <mark
+          key={index}
+          data-find-index={index}
+          className={`find-hit ${index === activeMatch ? "active" : ""}`}
+        >
+          {text.slice(match.start, match.end)}
+        </mark>,
+      );
+      cursor = match.end;
+    }
+    if (cursor < text.length) parts.push(text.slice(cursor));
+    return parts;
   };
 
   const formatSize = (bytes: number): string => {
@@ -162,11 +301,60 @@ export default function OutputBar({
     };
   }, [onResize]);
 
-  // 流式输出自动滚动到底部(与 Agent 面板一致), 实时跟随最新输出
+  // Ctrl/Cmd+F 打开查找: 仅当输出 tab 处于激活态, 且焦点不在编辑器/输入框时接管
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== "f") return;
+      if (tab !== "output") return;
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        if (target.closest(".monaco-editor") || target.closest(".output-find")) return;
+        const tag = target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable) return;
+      }
+      e.preventDefault();
+      openFind();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  });
+
+  // 查询条件变化时回到第一个命中
+  useEffect(() => {
+    setActiveMatch(0);
+  }, [findQuery, findCase, findWhole, findRegex]);
+
+  // 输出流仍在增长时, 保证当前命中下标不越界
+  useEffect(() => {
+    setActiveMatch((prev) => (findMatches.length === 0 ? 0 : Math.min(prev, findMatches.length - 1)));
+  }, [findMatches.length]);
+
+  // 定位当前命中项 (仅随导航/查询变化滚动, 避免流式输出时与自动跟随打架)
+  useEffect(() => {
+    if (!findOpen) return;
+    const el = outputRef.current?.querySelector<HTMLElement>(
+      `[data-find-index="${activeMatch}"]`,
+    );
+    if (el) el.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [findOpen, activeMatch, findQuery, findCase, findWhole, findRegex]);
+
+  // 流式输出自动滚动到底部(与 Agent 面板一致), 实时跟随最新输出; 查找时暂停跟随
+  const findWasOpen = useRef(false);
   useEffect(() => {
     const el = outputRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [output, pending, error]);
+    if (!el) return;
+    if (findOpen) {
+      findWasOpen.current = true;
+      return;
+    }
+    if (findWasOpen.current) {
+      // 关闭查找时保持当前阅读位置, 不强制跳回底部
+      findWasOpen.current = false;
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
+  }, [output, pending, error, findOpen]);
 
   const errorCount = problems.filter((p) => p.severity === monaco.MarkerSeverity.Error).length;
   const warningCount = problems.filter((p) => p.severity === monaco.MarkerSeverity.Warning).length;
@@ -272,6 +460,110 @@ export default function OutputBar({
         </div>
       </div>
       <div className="panel-stack">
+        {findOpen && tab === "output" ? (
+          <div
+            className="output-find"
+            role="search"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                closeFind();
+              }
+            }}
+          >
+            <div className={`output-find-input-wrap ${findInvalid ? "invalid" : ""}`}>
+              <input
+                ref={findInputRef}
+                className="output-find-input"
+                value={findQuery}
+                onChange={(e) => setFindQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+                    e.preventDefault();
+                    e.currentTarget.select();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    closeFind();
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    stepMatch(e.shiftKey ? -1 : 1);
+                  }
+                }}
+                placeholder={t("output.findPlaceholder")}
+                spellCheck={false}
+                autoComplete="off"
+                aria-label={t("output.findPlaceholder")}
+              />
+              <span className="output-find-count" aria-live="polite">
+                {findInvalid
+                  ? t("output.findInvalidRegex")
+                  : findMatches.length === 0
+                    ? findQuery
+                      ? t("output.findNoResults")
+                      : ""
+                    : t("output.findCount", {
+                        current: activeMatch + 1,
+                        total: findMatches.length,
+                      })}
+              </span>
+            </div>
+            <button
+              className={`output-find-toggle ${findCase ? "active" : ""}`}
+              onClick={() => setFindCase((v) => !v)}
+              title={t("output.findMatchCase")}
+              aria-label={t("output.findMatchCase")}
+              aria-pressed={findCase}
+            >
+              Aa
+            </button>
+            <button
+              className={`output-find-toggle ${findWhole ? "active" : ""}`}
+              onClick={() => setFindWhole((v) => !v)}
+              title={t("output.findWholeWord")}
+              aria-label={t("output.findWholeWord")}
+              aria-pressed={findWhole}
+            >
+              <span className="find-whole">
+                ab<span className="find-whole-mark" />
+              </span>
+            </button>
+            <button
+              className={`output-find-toggle ${findRegex ? "active" : ""}`}
+              onClick={() => setFindRegex((v) => !v)}
+              title={t("output.findRegex")}
+              aria-label={t("output.findRegex")}
+              aria-pressed={findRegex}
+            >
+              .*
+            </button>
+            <button
+              className="output-find-nav"
+              onClick={() => stepMatch(-1)}
+              disabled={findMatches.length === 0}
+              title={t("output.findPrevious")}
+              aria-label={t("output.findPrevious")}
+            >
+              ↑
+            </button>
+            <button
+              className="output-find-nav"
+              onClick={() => stepMatch(1)}
+              disabled={findMatches.length === 0}
+              title={t("output.findNext")}
+              aria-label={t("output.findNext")}
+            >
+              ↓
+            </button>
+            <button
+              className="output-find-close"
+              onClick={closeFind}
+              title={t("output.findClose")}
+              aria-label={t("output.findClose")}
+            >
+              ✕
+            </button>
+          </div>
+        ) : null}
         <div className={tab === "output" ? "panel-active" : "panel-hidden"}>
           <div className="output" ref={outputRef}>
             {output.length > 0 || pending ? (
@@ -299,7 +591,7 @@ export default function OutputBar({
                   ) : (
                     <div className="run-line" key={i}>
                       <span className="run-line-ts">{formatTs(line.ts)}</span>
-                      <span className="run-line-text">{line.text}</span>
+                      <span className="run-line-text">{renderFindText(line.text, i)}</span>
                     </div>
                   ),
                 )}
@@ -307,14 +599,14 @@ export default function OutputBar({
                   <div className="run-line streaming">
                     <span className="run-line-ts">{formatTs(pending.ts)}</span>
                     <span className="run-line-text">
-                      {pending.text}
+                      {renderFindText(pending.text, PENDING_LINE)}
                       {running ? <span className="caret" /> : null}
                     </span>
                   </div>
                 ) : null}
               </div>
             ) : null}
-            {error ? <pre className="err">{error}</pre> : null}
+            {error ? <pre className="err">{renderFindText(error, ERROR_LINE)}</pre> : null}
             {output.length === 0 && !pending && !error ? (
               <span className="hint">{t("output.emptyHint")}</span>
             ) : null}
