@@ -874,6 +874,20 @@ async def test_run_code_restart_failure(stream, monkeypatch):
     assert "chrome dead" in res["error"]
 
 
+async def test_run_code_rejects_blocked_sandbox_capabilities(stream, monkeypatch):
+    calls = []
+
+    async def fake_restart():
+        calls.append("restart")
+
+    monkeypatch.setattr(stream, "restart_chrome", fake_restart)
+    for code in ("open('x')", "import importlib", "import os", "__import__('os')"):
+        res = await stream.run_code(code)
+        assert res["ok"] is False
+        assert "沙箱禁止" in res["error"]
+    assert calls == []  # 静态检查在启动浏览器之前完成, 不浪费重启
+
+
 async def test_run_code_no_restart_without_chrome(stream, monkeypatch):
     async def fake_restart():
         raise RuntimeError("no chrome")

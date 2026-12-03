@@ -264,9 +264,10 @@ backend/
 | `--llm-api-key` | `LLM_API_KEY` | 空 | LLM API Key (爬虫 Agent 必需) |
 | `--llm-base-url` | `LLM_BASE_URL` | 空 | LLM 兼容接口 base URL, 留空按 provider 自动推断 |
 | `--llm-temperature` | `LLM_TEMPERATURE` | `0.2` | LLM 采样温度 |
-| `--dev-limit` / `--no-dev-limit` | `DEV_LIMIT` | `1`（开启） | 开发测试模式限制爬取数据量；同步上线时用 `--no-dev-limit`（或 `DEV_LIMIT=0`）取消 |
-| `--max-items` | `MAX_ITEMS` | `50` | 开发模式下 `save_content` / `limit_items` 对列表/迭代的最大条数 |
-| `--max-bytes` | `MAX_BYTES` | `524288`（512KB） | 开发模式单次保存（`save_content` 文本 / `save_page` HTML）的最大字节数 |
+| `--agent-code-timeout` | `AGENT_CODE_TIMEOUT` | `300` | Agent 单次执行代码的最长时长（秒），超时返回运行失败 |
+| `--dev-limit` / `--no-dev-limit` | `DEV_LIMIT` | `1`（开启） | 开发测试模式用 `limit_items` 限制遍历/抽样；上线时用 `--no-dev-limit`（或 `DEV_LIMIT=0`）取消 |
+| `--max-items` | `MAX_ITEMS` | `50` | 开发模式下 `limit_items` 对列表/迭代的默认最大条数 |
+| `--max-bytes` | `MAX_BYTES` | `524288`（512KB） | 导出脚本 `--dev-limit` 模式下的单次保存字节上限（平台在线运行始终全量保存） |
 
 **人机验证处理**（默认开启）：
 
@@ -473,17 +474,17 @@ for link in soup.select("a[href]"):
 | `csv` | 表格数据，传 `list[dict]` 或 `list[list]`，首行为表头 |
 | `img` | base64 图片，`data` 传 data URI 或纯 base64 字符串，文件后缀从图片 mime 类型自动读取 |
 
-代码执行环境运行在**受限沙箱**中：除了 `save_content` / `save_page` 外的一切文件读写手段（`open` 内建函数、`os` / `pathlib` / `shutil` / `subprocess` / `io` / `tempfile` 等模块）均被禁用，确保数据只能通过这两个函数保存。
+代码执行环境运行在**受限沙箱**中：除了 `save_content` / `save_page` 外的一切文件读写手段（`open` 内建函数、`importlib` / `os` / `pathlib` / `shutil` / `subprocess` / `io` / `tempfile` 等模块）均被禁用，执行前还会做 AST 静态检查，直接拒绝 `open()`、`importlib`、`__import__` 等写法，确保数据只能通过这两个函数保存，查看保存内容只能用 Agent 的 `read_content` / `search_content` 工具。
 
-**开发测试模式限制**（`--dev-limit`，默认开启）会自动限制数据量，防止目标站数据量过大导致运行过长或 token 过多：
+**保存内容始终是全量**：`save_content` / `save_page` 不按 `max_items` / `max_bytes` 截断，完整内容只落盘；运行结果和 Agent 工具结果只返回文件虚拟路径与大小，事件/前端只展示截断后的预览，完整文件可通过下载接口获取（`GET /saved/{name}`）。Agent 查看保存内容时使用 `read_content(path, offset, limit)` 按行分块读取，或 `search_content(path, query, context_lines, max_matches)` 检索关键词及周边切片，避免把大文件整段塞进上下文。
 
-- `save_content` 对列表/元组数据截断为前 `max_items` 条，`txt` 格式再按 `max_bytes` 字节截断并追加截断标记；
-- `save_page` 的 HTML 按 `max_bytes` 字节截断并追加注释标记；
-- 遍历爬取时推荐用 `limit_items(items)` 包裹循环，迭代器/生成器惰性截取不拖慢整页抓取。
+**开发测试模式限制**（`--dev-limit`，默认开启）只约束遍历/抽样，不再截断保存内容：
 
-同步上线时取消限制：启动加 `--no-dev-limit`（或环境变量 `DEV_LIMIT=0`），即可抓取全量数据，`limit_items` 也会原样返回所有数据。
+- `limit_items(items)` 对列表/元组取前 `max_items` 条，迭代器/生成器惰性截取；
+- 需要保存全量时直接 `save_content`/`save_page` 即可，开发模式也会完整落盘；
+- 同步上线时启动加 `--no-dev-limit`（或环境变量 `DEV_LIMIT=0`），`limit_items` 也会原样返回所有数据。
 
-运行结束后，`/run` 返回的 `saved` 数组中包含本次保存的内容对象（`id` / `kind` / `name` / `path` / `size` / `content`），前端"输出"栏会列出这些已保存内容，点击即可查看详情或直接下载文件。
+运行结束后，`/run` 返回的 `saved` 数组中包含本次保存的内容对象（`id` / `kind` / `name` / `path` / `size` / `content`，其中 `content` 只是预览），前端"输出"栏会列出这些已保存内容，点击可查看预览或下载完整文件。
 
 ### 登录凭据复用
 

@@ -12,6 +12,7 @@ from ..core.fs import (
     AGENT_BACKEND_DIR,
     agent_real_path,
     agent_sanitize,
+    agent_saved_summary,
     agent_virtual_path,
 )
 from ..core.text import cap_text, collapse_cr
@@ -51,6 +52,11 @@ def build_editor_tools(
         临时脚本不会影响前端编辑器内容。脚本为 async 风格, 使用 page/context/
         browser 及内置函数时需加 await(如 `await page.goto(url)`)。
         调试片段输出保持精简(只 print 关键结果/断言即可), 不需要加进度条。
+        **代码运行在受限沙箱**: 禁止使用 open(), 禁止导入 importlib / os / pathlib /
+        shutil / subprocess / io / tempfile / glob / sys / builtins / pkgutil 等被禁模块,
+        也禁止用 __import__ 绕过; 文件读写只能通过 save_content / save_page。
+        保存内容不进入上下文, 结果只返回虚拟路径;
+        需要查看保存内容时用 read_content 分批读取或 search_content 检索。
         验证/跑通测试必须小范围抽样, 严禁全量运行: 列表 ≤2 页(或 ≤20 条)、详情 ≤5 条,
         存在多类型(多栏目/多分类/多套模板)时每种各抽 2~3 条; 循环/分页用 limit_items
         或显式上限截断, 不要为了验证把整站/全量数据跑一遍。
@@ -76,7 +82,10 @@ def build_editor_tools(
                 code, login_gate=LoginGate(session, bridge)
             )
         except asyncio.TimeoutError:
-            return f"临时脚本: {vpath}\n运行失败: 执行超时(默认 300s)"
+            return (
+                f"临时脚本: {vpath}\n运行失败: 执行超时({bridge.code_timeout:g}s, "
+                "可用 --agent-code-timeout 调整)"
+            )
         except BrowserBusy as exc:
             return f"临时脚本: {vpath}\n运行失败: {exc}"
         except Exception as exc:  # noqa: BLE001
@@ -92,7 +101,10 @@ def build_editor_tools(
         if err:
             parts.append(f"错误:\n{cap_text(err, 3000)}")
         if saved:
-            parts.append(f"已保存 {len(saved)} 项内容")
+            parts.append(
+                f"已保存 {len(saved)} 项内容(完整内容不进入上下文, 仅返回路径):\n"
+                f"{agent_saved_summary(saved)}"
+            )
         return "\n".join(parts)
 
     @tool

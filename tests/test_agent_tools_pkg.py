@@ -25,6 +25,8 @@ async def test_build_tools_returns_all():
     tools = build_tools(session, bridge, editor=EditorState())
     names = sorted(t.name for t in tools)
     assert "archive_content" in names
+    assert "read_content" in names
+    assert "search_content" in names
     assert "ask_user" in names
     assert "record_plan" in names
     assert "browser_navigate" in names
@@ -42,7 +44,7 @@ async def test_build_tools_returns_all():
     assert "detect_verification" in names
     assert "solve_verification" in names
     assert "verify_status" in names
-    assert len(tools) == 18
+    assert len(tools) == 20
 
 
 def test_validation_is_sampling_based():

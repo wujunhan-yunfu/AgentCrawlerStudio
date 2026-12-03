@@ -10,12 +10,15 @@
     verify_check(...)          人机验证常驻监听(async with 包裹易触发段, 运行中自动过验,
                                限次未过抛 VerificationFailed 结束本次运行; 不弹窗)
 
-开发测试模式(dev_limit, 默认开启)会自动限制数据量防止运行过长/token 过多:
-- save_content 对列表/元组截断为前 max_items 条, txt 再按 max_bytes 截断;
-- save_page 的 HTML 按 max_bytes 截断;
-- 同步上线时加 --no-dev-limit(或 DEV_LIMIT=0) 取消所有限制。
+保存策略:
+- save_content / save_page 始终保存**全量**数据(不按 max_items / max_bytes 截断);
+- 保存内容只落盘, 不进入 Agent 上下文: 运行结果只返回虚拟路径与大小,
+  事件/前端只带截断后的预览, 完整内容通过下载接口获取;
+- Agent 查看已保存文件用 read_content(分批) / search_content(关键词+周边切片),
+  避免整文件读取浪费 token;
+- 开发测试模式的 limit_items(data, n) 仍可用来自行限制遍历/保存的数据量。
 
-saved 内容每次运行代码前会被清空, 并通过运行结果返回给前端展示。
+saved 内容每次运行代码前会被清空。
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ from typing import Any, Iterator
 from urllib.parse import urlsplit
 
 from ..config import Config, PROJECT_ROOT
-from .save import cap_text_bytes, normalize_fmt, prepare_save
+from .save import normalize_fmt, prepare_save, preview_content
 
 SAVED_DIR = PROJECT_ROOT / "tmp" / "saved"
 
@@ -227,13 +230,12 @@ class CrawlerEnv:
         return data
 
     async def save_page(self) -> str:
-        """保存当前页面的完整 HTML 到 tmp/saved, 返回文件绝对路径。"""
+        """保存当前页面的完整 HTML 到 tmp/saved, 返回文件绝对路径。
+
+        保存的是全量 HTML(不受开发模式 max_bytes 限制); 结果只返回路径,
+        页面内容不会进入 Agent 上下文。
+        """
         html = await self.page.content()
-        if self._limit_enabled() and self.cfg.max_bytes and self.cfg.max_bytes > 0:
-            html = cap_text_bytes(
-                html, self.cfg.max_bytes,
-                notice=f"\n<!-- [已截断: 开发模式限制单次保存不超过 {self.cfg.max_bytes} 字节] -->",
-            )
         return await self._save(html, "page", ".html")
 
     async def save_content(self, data: Any, fmt: str = "txt") -> str:
@@ -247,15 +249,12 @@ class CrawlerEnv:
           img   base64 图片(data URI 或纯 base64 字符串),
                 文件后缀从 base64 图片字符串的 mime 类型读取
 
-        开发测试模式(默认开启)下会自动限制数据量:
-        - 列表/元组数据截断为前 max_items 条, txt 再按 max_bytes 截断;
-        - 遍历爬取时可用 limit_items(data, n) 限制循环长度;
-        - 同步上线时加 --no-dev-limit 取消限制。
+        保存的是全量数据(不受开发模式 max_items / max_bytes 限制); 结果只返回路径,
+        内容不会进入 Agent 上下文。需要控制开发期抓取量时用 limit_items(data, n)
+        显式限制遍历/传入的数据。
         """
         fmt = normalize_fmt(fmt)
-        max_items = self.cfg.max_items if self._limit_enabled() else None
-        max_bytes = self.cfg.max_bytes if self._limit_enabled() else None
-        ext, raw, display = prepare_save(data, fmt, max_items=max_items, max_bytes=max_bytes)
+        ext, raw, display = prepare_save(data, fmt)
         return await self._save(raw, "img" if fmt == "img" else "content", ext, display)
 
     async def _save(self, data: str | bytes, kind: str, ext: str,
@@ -266,6 +265,7 @@ class CrawlerEnv:
         path = SAVED_DIR / name
         raw = data.encode("utf-8") if isinstance(data, str) else data
         await asyncio.to_thread(path.write_bytes, raw)
+        text = display if display is not None else (data if isinstance(data, str) else "")
         self._saved.append(
             {
                 "id": item_id,
@@ -273,7 +273,8 @@ class CrawlerEnv:
                 "name": name,
                 "path": str(path),
                 "size": len(raw),
-                "content": display if display is not None else (data if isinstance(data, str) else ""),
+                # 只保留预览: 完整内容在磁盘文件里, 不进入事件/上下文。
+                "content": preview_content(text),
             }
         )
         return str(path)

@@ -491,6 +491,15 @@ async def test_save_manager_on_saved(tmp_path):
     assert collected[0]["content"] == "hello"
 
 
+async def test_save_manager_saves_full_despite_dev_limit(tmp_path):
+    saver = _SaveManager(True, 2, 20, tmp_path)
+    path = await saver.save_content(list(range(10)), "json")
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    # dev_limit 只用于 limit_items, save_content 保存全量
+    assert len(data) == 10
+    assert len(saver.limit_items(list(range(10)))) == 2
+
+
 async def test_mongo_ticket_store(mongo_client, monkeypatch):
     monkeypatch.setattr(
         "backend.services.runmode.runtime.AsyncIOMotorClient",

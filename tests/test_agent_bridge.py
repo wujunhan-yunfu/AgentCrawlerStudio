@@ -84,3 +84,12 @@ async def test_bridge_run_code(bridge, stream):
     result = await bridge.run_code("print(1)")
     assert result["ok"] is True
     assert stream.run_code_calls[-1][0] == "print(1)"
+
+
+async def test_bridge_code_timeout_configurable(stream):
+    from backend.services.agent.bridge import BrowserBridge
+
+    b = BrowserBridge(stream, code_timeout=12.5)
+    assert b.code_timeout == 12.5
+    result = await b.run_code("print(1)")
+    assert result["ok"] is True

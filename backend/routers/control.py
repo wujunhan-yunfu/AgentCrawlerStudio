@@ -6,10 +6,11 @@ import asyncio
 import json
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from ..schemas import (
     CookieDeleteRequest,
@@ -39,6 +40,7 @@ from ..schemas import (
 from ..services.agent.bridge import BrowserBridge
 from ..services.agent.run_login import RunLoginManager
 from ..services.browser import BrowserError
+from ..services.crawler import SAVED_DIR
 
 router = APIRouter(tags=["control"])
 
@@ -109,6 +111,18 @@ def _login_sse_event(ev: dict) -> dict:
 @router.get("/status", response_model=StatusResult)
 async def status(request: Request) -> dict:
     return await _stream(request).status()
+
+
+@router.get("/saved/{name}")
+async def download_saved(name: str) -> FileResponse:
+    """下载本次运行保存的全量文件(前端只展示预览, 完整内容走此接口)。"""
+    safe = Path(name).name
+    if not name or safe != name or safe in (".", ".."):
+        raise HTTPException(status_code=400, detail="非法的文件名")
+    path = SAVED_DIR / safe
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在或已被清理")
+    return FileResponse(path, filename=safe)
 
 
 @router.get("/pages", response_model=list[PageInfo])

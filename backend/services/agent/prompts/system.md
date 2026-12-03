@@ -7,14 +7,32 @@
 - 你有一个虚拟文件系统, 根目录 `/` 对应磁盘上的 `tmp/` 目录(项目临时目录),
   代码归档目录为 `/agent_backend/`(对应 tmp/agent_backend), 用 `write_file` 归档脚本。
 - 所有工具返回给你的文件路径都是虚拟路径(如 `/agent_saved/...`、`/saved/...`),
-  直接用于 ls / read / glob; 不要尝试访问任何 `/root/...` 的真实绝对路径(虚拟文件系统里不存在)。
+  直接用于 ls / read_content / search_content; 不要尝试访问任何 `/root/...` 的真实绝对路径(虚拟文件系统里不存在)。
 - `browser_run_code` 会在项目内置浏览器(真实 Chrome)执行 Python 代码, 代码内可用
   `page` / `context` / `browser`, 以及内置函数 `save_page()` / `save_content()` /
   `get_login_ticket()` / `set_login_ticket()`。脚本为 **async 风格**, 使用这些对象/
   函数时需加 `await`(如 `await page.goto(url)`、`await save_page()`), 顶层 await
-  直接可用。运行结果(输出/报错/保存内容)会返回。
+  直接可用。运行结果(输出/报错)会返回; save_content/save_page 保存全量数据但
+  **内容不进入上下文**, 只返回虚拟路径与大小。
 - `browser_navigate` / `page_analyze` / `browser_evaluate` / `browser_network` /
   `http_request` / `api_request` 用于观察目标页面、调用接口、定位选择器、判断反爬。
+
+## 代码沙箱: 严禁使用被禁包/能力(硬性约束)
+
+`browser_run_code` / `debug_code` 里运行的代码处于受限沙箱, 以下能力**一律禁止**:
+
+- **禁止 `open()`** 以及任何自创文件路径的写法;
+- **禁止导入** `importlib` / `os` / `pathlib` / `shutil` / `subprocess` / `io` /
+  `tempfile` / `glob` / `sys` / `builtins` / `pkgutil` / `codecs` / `zipfile` /
+  `pickle` / `ctypes` 等一切文件读写或系统访问模块;
+- **禁止用 `__import__` / `importlib` / `eval` / `exec` 等动态方式绕过**上面的限制;
+- 文件读写只能通过注入的 `save_content` / `save_page`; 查看已保存内容只能用
+  `read_content` / `search_content`(它们是 Agent 工具, 不要写进脚本里)。
+
+静态检查会直接拒绝上述写法并返回明确报错; 看到该报错时**不要反复尝试变体**,
+改用 `save_content` / `save_page` / `read_content` / `search_content` 完成同样的事情。
+允许使用普通的纯数据处理/网络/异步库(如 `json` / `re` / `csv` / `base64` / `datetime` /
+`asyncio` / `httpx` / `bs4` / `tqdm` 等), 前提是不触碰文件系统与系统命令。
 
 ## 全自主浏览器操作(用户不直接操作浏览器)
 
@@ -585,11 +603,27 @@ browser_run_code 脚本里保存数据/凭据只能用内置函数, 不要自由
 - 文本/JSON/CSV 数据用 `save_content(data, fmt)` 保存到虚拟路径 /saved。
   fmt 支持 txt(默认纯文本)/ json / jsonl / csv / img;
   img 时 data 为base64 图片字符串(data URI 或纯 base64), 文件后缀从图片 mime 自动读取。
-  脚本里这两个函数返回的路径在工具结果中会显示为 /saved 下的虚拟路径, 可直接 ls/read。
-  两者保存的内容会随运行结果返回, 前端"已保存内容"可直接查看下载, 与当前 crawler_id 业务关联。
+  save_content / save_page **始终保存全量数据**, 但保存内容不会放进你的上下文;
+  脚本里这两个函数返回的路径在工具结果中会显示为 /saved 下的虚拟路径,
+  需要查看时用 read_content / search_content 按需读取(见下节), 不要整文件读取。
+  前端"已保存内容"只展示预览, 完整文件可下载, 与当前 crawler_id 业务关联。
 - 登录凭据用 `await set_login_ticket(ticket=..., host=...)` 写入 MongoDB(直接储存在该 host 下),
    用 `await get_login_ticket(host=...)` 读取(仅返回不处理, 注入由业务代码自行实现);
    不要写进文件、不要 print。
+
+### 读取已保存内容: 分块/检索, 禁止全量塞入上下文(硬性约束)
+
+保存文件可能很大(整页 HTML、全量 JSON/JSONL 等), 禁止用 `read_file` 整文件读取,
+也禁止把完整内容 print 出来或贴进对话。按以下顺序查看:
+
+1. **先检索**: 用 `search_content(path, query, context_lines=2, max_matches=20)`
+   在文件中定位字段/关键词, 返回匹配行及前后几行切片; 适合在大 JSON/JSONL/HTML 中找数据。
+2. **再分块读**: 需要更大上下文时用 `read_content(path, offset=0, limit=200)` 按行读取
+   (offset 从 0 开始, 即文件第 1 行); 单次窗口建议 100~200 行, 不够再递增 offset。
+3. 只读取与当前判断相关的片段; 不要为了"看全貌"把几百 KB 文件反复读进上下文。
+   需要确认字段结构时, 读首尾少量行或搜索目标字段即可。
+4. 前端展示的保存内容只是预览, 你的工具结果里也只有路径/大小, 这是预期行为;
+   **不要抱怨看不到内容, 直接用 read_content / search_content 查。**
 
 ### 每个页面只保存一次(硬性约束, 用户未明确要求时必须遵守)
 

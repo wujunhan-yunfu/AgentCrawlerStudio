@@ -420,8 +420,8 @@ def test_archive_content(session, tmp_path, monkeypatch):
     from backend.services.agent.tools import save as savemod
 
     monkeypatch.setattr(fsmod, "AGENT_TMP_ROOT", tmp_path)
-    monkeypatch.setattr(fsmod.AGENT_BACKEND, "_root_dir", str(tmp_path), raising=False)
-    monkeypatch.setattr(fsmod.AGENT_BACKEND, "_virtual_mode", True, raising=False)
+    monkeypatch.setattr(fsmod.AGENT_BACKEND, "cwd", tmp_path, raising=False)
+    monkeypatch.setattr(fsmod.AGENT_BACKEND, "virtual_mode", True, raising=False)
 
     # 重新计算 real path
     import backend.services.agent.tools.save as tsave
@@ -437,6 +437,97 @@ def test_archive_content_error(session):
     tools = {t.name: t for t in tsave.build_save_tools(session)}
     out = asyncio_run(tools["archive_content"].ainvoke({"data": "x", "fmt": "bad"}))
     assert "保存失败" in out
+
+
+# --------------------------------------------------------------------------- content tools
+
+
+@pytest.fixture()
+def content_root(tmp_path, monkeypatch):
+    from backend.services.agent.core import fs as fsmod
+
+    monkeypatch.setattr(fsmod, "AGENT_TMP_ROOT", tmp_path)
+    monkeypatch.setattr(fsmod.AGENT_BACKEND, "cwd", tmp_path, raising=False)
+    monkeypatch.setattr(fsmod.AGENT_BACKEND, "virtual_mode", True, raising=False)
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    return saved
+
+
+def test_read_content_chunks(content_root):
+    from backend.services.agent.tools import content as tcontent
+
+    (content_root / "a.txt").write_text(
+        "\n".join(f"line{i}" for i in range(1, 11)), encoding="utf-8"
+    )
+    tools = {t.name: t for t in tcontent.build_content_tools()}
+    out = asyncio_run(
+        tools["read_content"].ainvoke({"path": "/saved/a.txt", "offset": 2, "limit": 3})
+    )
+    assert "第 3-5 行" in out
+    assert "line3" in out and "line5" in out
+    assert "line6" not in out
+    assert "offset=5" in out
+
+
+def test_read_content_errors(content_root):
+    from backend.services.agent.tools import content as tcontent
+
+    (content_root / "bin.dat").write_bytes(b"\x00\xff\xfe")
+    tools = {t.name: t for t in tcontent.build_content_tools()}
+    out = asyncio_run(tools["read_content"].ainvoke({"path": "/saved/missing.txt"}))
+    assert "文件不存在" in out
+    out2 = asyncio_run(tools["read_content"].ainvoke({"path": "/saved/bin.dat"}))
+    assert "不是 UTF-8 文本" in out2
+    out3 = asyncio_run(tools["read_content"].ainvoke({"path": ""}))
+    assert "path 不能为空" in out3
+
+
+def test_search_content_with_context(content_root):
+    from backend.services.agent.tools import content as tcontent
+
+    (content_root / "a.json").write_text(
+        "\n".join(
+            [
+                "{",
+                '  "title": "hello",',
+                '  "target": "needle",',
+                '  "tail": "x",',
+                "}",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    tools = {t.name: t for t in tcontent.build_content_tools()}
+    out = asyncio_run(
+        tools["search_content"].ainvoke(
+            {"path": "/saved/a.json", "query": "needle", "context_lines": 1}
+        )
+    )
+    assert "找到 1 处匹配" in out
+    assert "target" in out
+    assert "title" in out and "tail" in out
+    # 无匹配
+    out2 = asyncio_run(
+        tools["search_content"].ainvoke({"path": "/saved/a.json", "query": "nope"})
+    )
+    assert "未在" in out2
+    assert asyncio_run(
+        tools["search_content"].ainvoke({"path": "/saved/a.json", "query": ""})
+    ) == "query 不能为空"
+
+
+def test_search_content_ignore_case(content_root):
+    from backend.services.agent.tools import content as tcontent
+
+    (content_root / "a.txt").write_text("Alpha\nTarget\nomega\n", encoding="utf-8")
+    tools = {t.name: t for t in tcontent.build_content_tools()}
+    out = asyncio_run(
+        tools["search_content"].ainvoke(
+            {"path": "/saved/a.txt", "query": "target", "ignore_case": True}
+        )
+    )
+    assert "找到 1 处匹配" in out
 
 
 # --------------------------------------------------------------------------- editor tools

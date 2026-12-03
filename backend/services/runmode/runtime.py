@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from ...config import Config
 from ..exporter import render_crawler_module
-from ..save import cap_text_bytes, normalize_fmt, prepare_save
+from ..save import normalize_fmt, prepare_save
 from motor.motor_asyncio import AsyncIOMotorClient
 
 TICKET_COLLECTION = "login_tickets"
@@ -140,19 +140,11 @@ class _SaveManager:
 
     async def save_page(self, page: Any) -> str:
         html = await page.content()
-        if self.dev_limit and self.max_bytes > 0:
-            html = cap_text_bytes(
-                html,
-                self.max_bytes,
-                notice=f"\n<!-- [已截断: 开发模式限制单次保存不超过 {self.max_bytes} 字节] -->",
-            )
         return await self._write("page", ".html", html, html, fmt="html")
 
     async def save_content(self, data: Any, fmt: str = "txt") -> str:
         fmt = normalize_fmt(fmt)
-        max_items = self.max_items if self.dev_limit else None
-        max_bytes = self.max_bytes if self.dev_limit else None
-        ext, raw, display = prepare_save(data, fmt, max_items=max_items, max_bytes=max_bytes)
+        ext, raw, display = prepare_save(data, fmt)
         return await self._write(
             "img" if fmt == "img" else "content", ext, raw, display, fmt=fmt
         )

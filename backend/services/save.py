@@ -16,6 +16,21 @@ from typing import Any
 
 SAVE_FORMATS = ("txt", "json", "jsonl", "csv", "img")
 
+# 前端/事件里展示的保存内容预览长度。完整内容只落盘, 不进入 Agent 上下文,
+# Agent 需要查看时用 read_content / search_content 分批读取。
+SAVED_PREVIEW_CHARS = 2000
+
+
+def preview_content(text: str, limit: int = SAVED_PREVIEW_CHARS) -> str:
+    """截取保存内容的展示预览(完整内容仍写入文件)。
+
+    预览只用于前端"已保存内容"详情和事件载荷, 避免大文件把 WS/Mongo/页面撑爆;
+    文件本身保存全量, 可由下载接口获取, Agent 用 read_content / search_content 查看。
+    """
+    if limit <= 0 or len(text) <= limit:
+        return text
+    return text[:limit] + f"\n...[预览已截断: 共 {len(text)} 字符, 完整内容见文件]"
+
 _IMAGE_MIME_EXTS = {
     "image/png": ".png",
     "image/jpeg": ".jpg",

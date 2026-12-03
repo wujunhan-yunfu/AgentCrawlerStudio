@@ -13,7 +13,7 @@ import json
 from langchain_core.tools import tool
 
 from ...browser import BrowserBusy
-from ..core.fs import agent_sanitize
+from ..core.fs import agent_sanitize, agent_saved_summary
 from ..core.text import cap_text, collapse_cr
 from ..session.model import AgentSession
 from ..bridge import BrowserBridge
@@ -184,6 +184,10 @@ def build_browser_tools(session: AgentSession, bridge: BrowserBridge) -> list:
         `await save_page()`; verify_check 用 `async with verify_check() as vc:` 包裹),
         顶层 await 直接可用。小范围验证/试错优先用 debug_code
         只跑最小代码块, 代码块拼接完成后再用本工具整体运行确认与正式抓取。
+        **代码运行在受限沙箱**: 禁止使用 open(), 禁止导入 importlib / os / pathlib /
+        shutil / subprocess / io / tempfile / glob / sys / builtins / pkgutil 等被禁模块,
+        也禁止用 __import__ 绕过; 文件读写只能通过 save_content / save_page,
+        查看已保存内容用 read_content / search_content。命中禁用能力会直接运行失败。
         **验证/跑通测试严禁全量运行**: 列表 ≤2 页(或 ≤20 条)、详情 ≤5 条、请求尽量
         ≤20 次; 存在多类型(多栏目/多分类/多套模板)时每种各抽 2~3 条; 循环/分页用
         limit_items 或显式上限截断; 只有用户明确要求"正式跑全量"时才可全量。
@@ -194,10 +198,11 @@ def build_browser_tools(session: AgentSession, bridge: BrowserBridge) -> list:
         try/except VerificationFailed 捕获后跳过该页(详见 verify_check 用法)。
         restart=False 时复用当前浏览器(不重启), 保留登录态/已打开页面, 用于登录后
         探查凭据、注入测试等需在"同一浏览器内连续操作"的场景(见登录必选流程)。
-        开发测试模式下数据量会被限制(save_content 列表截断为 max_items 条、
-        save_page 按 max_bytes 截断), 遍历爬取时应先用 limit_items(items)
-        限制循环长度, 避免运行过长或 token 过多; 上线时会取消该限制。
-        代码里的 print 输出会随结果返回, 保存的内容也会被记录。
+        开发测试模式只约束遍历/抽样(用 limit_items 限制循环长度),
+        save_content / save_page 始终保存全量数据; 保存内容不进入上下文,
+        工具结果只返回虚拟路径与大小, 需要查看时用 read_content 分批读取或
+        search_content 检索关键词, 禁止把完整大文件塞进对话。
+        代码里的 print 输出会随结果返回, 保存的内容只记录虚拟路径。
         保存纪律: 用户未明确要求时每个页面/同一份数据只保存一次, 默认用 JSON 一种格式
         (save_content fmt="json"), 仅当 JSON 无法表达或用户明确指定时才改用其它格式;
         直接抓取多媒体文件时转 base64 存入 JSON 并附源文件地址。
@@ -232,14 +237,17 @@ def build_browser_tools(session: AgentSession, bridge: BrowserBridge) -> list:
             code: Python 源码字符串, 可直接使用内置浏览器对象与函数
             restart: 是否在运行前重启全新无痕浏览器, 默认 True; False 时复用当前浏览器
         Returns:
-            执行结果字符串, 包括 ok/输出/错误/已保存内容等
+            执行结果字符串, 包括 ok/输出/错误/已保存文件的虚拟路径等(不含文件内容)
         """
         try:
             result = await bridge.run_code(
                 code, login_gate=LoginGate(session, bridge), restart=restart
             )
         except asyncio.TimeoutError:
-            return "运行失败: 脚本执行超时(默认 300s), 请缩小验证范围后重试"
+            return (
+                f"运行失败: 脚本执行超时({bridge.code_timeout:g}s), "
+                "请缩小验证范围或调整 --agent-code-timeout 后重试"
+            )
         except BrowserBusy as exc:
             return f"运行失败: {exc}"
         except Exception as exc:  # noqa: BLE001
@@ -255,7 +263,10 @@ def build_browser_tools(session: AgentSession, bridge: BrowserBridge) -> list:
         if err:
             parts.append(f"错误:\n{cap_text(err, 3000)}")
         if saved:
-            parts.append(f"已保存 {len(saved)} 项内容")
+            parts.append(
+                f"已保存 {len(saved)} 项内容(完整内容不进入上下文, 仅返回路径):\n"
+                f"{agent_saved_summary(saved)}"
+            )
         return "\n".join(parts)
 
     return [

@@ -34,6 +34,8 @@ class Config:
     llm_api_key: str = ""
     llm_base_url: str = ""
     llm_temperature: float = 0.2
+    # Agent 单次代码执行的最长时长(秒), 默认 300
+    agent_code_timeout: float = 300.0
     # ---- 上下文压缩 ----
     context_compress: bool = True
     context_window: int = 128_000
@@ -171,6 +173,9 @@ def build_config() -> Config:
     parser.add_argument("--llm-temperature", type=float,
                         default=float(os.environ.get("LLM_TEMPERATURE", "0.2")),
                         help="LLM 采样温度")
+    parser.add_argument("--agent-code-timeout", type=float,
+                        default=float(os.environ.get("AGENT_CODE_TIMEOUT", "300")),
+                        help="Agent 单次执行代码的最长时长(秒), 默认 300")
     # ---- 上下文压缩 ----
     parser.add_argument("--context-compress", dest="context_compress",
                         action=argparse.BooleanOptionalAction,
@@ -222,13 +227,13 @@ def build_config() -> Config:
     parser.add_argument("--dev-limit", dest="dev_limit",
                         action=argparse.BooleanOptionalAction,
                         default=os.environ.get("DEV_LIMIT", "1") != "0",
-                        help="开发测试模式限制爬取数据量(默认开启); 同步上线时加 --no-dev-limit 关闭")
+                        help="开发测试模式 limit_items 限制遍历/保存条数(默认开启); 同步上线时加 --no-dev-limit 关闭")
     parser.add_argument("--max-items", type=int,
                         default=int(os.environ.get("MAX_ITEMS", "50")),
-                        help="开发模式 save_content / limit_items 对列表/迭代的最大条数")
+                        help="开发模式 limit_items 对列表/迭代的默认最大条数")
     parser.add_argument("--max-bytes", type=int,
                         default=int(os.environ.get("MAX_BYTES", str(512 * 1024))),
-                        help="开发模式单次保存(save_content 文本 / save_page HTML)的最大字节数")
+                        help="导出脚本 --dev-limit 模式下的单次保存字节上限(平台在线运行始终全量保存)")
     parser.add_argument("--verify-enabled", dest="verify_enabled",
                         action=argparse.BooleanOptionalAction,
                         default=os.environ.get("VERIFY_ENABLED", "1") != "0",
@@ -318,6 +323,7 @@ def build_config() -> Config:
         llm_api_key=args.llm_api_key,
         llm_base_url=args.llm_base_url,
         llm_temperature=args.llm_temperature,
+        agent_code_timeout=args.agent_code_timeout,
         context_compress=args.context_compress,
         context_window=args.context_window,
         compress_trigger_fraction=args.compress_trigger_fraction,

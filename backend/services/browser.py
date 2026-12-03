@@ -464,6 +464,12 @@ class BrowserStream:
         if not self.try_acquire_run():
             raise BrowserBusy("浏览器正在执行其他任务, 请等待当前运行结束")
         try:
+            from .sandbox import SandboxViolation, validate_code
+
+            try:
+                validate_code(code)
+            except SandboxViolation as exc:
+                return {"ok": False, "output": "", "error": str(exc), "saved": []}
             return await self._run_code_impl(
                 code,
                 login_gate=login_gate,
@@ -485,7 +491,8 @@ class BrowserStream:
         增量操作(如登录后探查凭据、注入测试), 便于同一浏览器内连续探查。
         代码环境中提供 page / context / browser 对象, 同时注入爬虫默认函数
         save_page / save_content / limit_items / get_login_ticket / set_login_ticket /
-        page_login, print 输出会被捕获, 保存的内容(save_page/save_content)随结果返回。
+        page_login, print 输出会被捕获。save_page/save_content 始终保存全量数据,
+        但保存内容不进入调用方上下文, 结果里只带文件路径/大小/预览摘要。
         脚本为 async 风格: 使用 page/context/browser 及内置函数时需 await
         (如 `await page.goto(url)`、`await save_page()`), 顶层 await 受支持。
         login_gate: 爬虫 Agent 会话注入的登录桥, 供 page_login 与用户交互;
@@ -496,8 +503,9 @@ class BrowserStream:
           (login 模式编排层用它感知凭据保存完成, 见 runmode.login_mode)。
           代码运行在受限环境: 除 save_content / save_page 外的一切文件读写
         (open / os / pathlib / shutil / subprocess / io 等)均被禁用。
-        开发测试模式(默认开启)下 save_page/save_content 自动限制数据量,
-        limit_items(data, n) 可用于限制遍历长度; 上线时加 --no-dev-limit 取消。
+        开发测试模式下 limit_items(data, n) 可用于限制遍历长度; save_content /
+        save_page 仍保存全量数据, 只是内容不进入 Agent 上下文。上线时加
+        --no-dev-limit 可让 limit_items 也原样返回。
         """
         import traceback
         from contextlib import redirect_stderr, redirect_stdout

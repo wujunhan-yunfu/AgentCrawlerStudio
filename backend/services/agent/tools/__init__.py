@@ -3,6 +3,7 @@
 - browser.py:   浏览器控制(导航/分析/求值/截图/整体运行)
 - http.py:      HTTP 探测(http_request)与通用接口调用(api_request)
 - save.py:      内容归档
+- content.py:   已保存内容查看(分块读取 read_content / 关键词检索 search_content)
 - planning.py:  规划与问卷
 - editor.py:    编辑器读写与临时调试
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 from ..bridge import BrowserBridge
 from ..session.model import AgentSession, EditorState
 from .browser import build_browser_tools
+from .content import build_content_tools
 from .editor import build_editor_tools
 from .http import build_http_tools
 from .planning import build_planning_tools
@@ -30,6 +32,7 @@ def build_tools(
     tools += build_browser_tools(session, bridge)
     tools += build_http_tools()
     tools += build_save_tools(session)
+    tools += build_content_tools()
     tools += build_planning_tools(session)
     tools += build_editor_tools(session, bridge, editor)
     tools += build_verify_tools(bridge)

@@ -31,6 +31,7 @@ def test_config_defaults():
     assert c.llm_api_key == ""
     assert c.llm_base_url == ""
     assert c.llm_temperature == 0.2
+    assert c.agent_code_timeout == 300.0
     assert c.dev_limit is True
     assert c.max_items == 50
     assert c.max_bytes == 512 * 1024
@@ -150,6 +151,7 @@ def test_build_config_env(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "sk-test")
     monkeypatch.setenv("LLM_BASE_URL", "https://example.com/v1/")
     monkeypatch.setenv("LLM_TEMPERATURE", "0.9")
+    monkeypatch.setenv("AGENT_CODE_TIMEOUT", "120")
     monkeypatch.setenv("DEV_LIMIT", "0")
     monkeypatch.setenv("MAX_ITEMS", "5")
     monkeypatch.setenv("MAX_BYTES", "1024")
@@ -176,6 +178,7 @@ def test_build_config_env(monkeypatch):
     assert c.llm_api_key == "sk-test"
     assert c.llm_base_url == "https://example.com/v1/"
     assert c.llm_temperature == 0.9
+    assert c.agent_code_timeout == 120.0
     assert c.dev_limit is False
     assert c.max_items == 5
     assert c.max_bytes == 1024
@@ -253,6 +256,7 @@ def test_build_config_cli_args(monkeypatch):
             "--height", "600",
             "--api-prefix", "foo",
             "--web-prefix", "  panel ",
+            "--agent-code-timeout", "45",
             "--no-dev-limit",
         ],
     )
@@ -263,6 +267,7 @@ def test_build_config_cli_args(monkeypatch):
     assert c.api_prefix == "/foo"
     assert c.web_prefix == "/panel"
     assert c.full_api_prefix == "/panel/foo"
+    assert c.agent_code_timeout == 45.0
     assert c.dev_limit is False
 
 

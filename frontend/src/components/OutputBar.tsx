@@ -6,6 +6,7 @@ import type { ConsoleMessage } from "../hooks/useConsole";
 import type { Problem } from "../hooks/useProblems";
 import type { HighlightBox } from "./ElementsPanel";
 import type { RunOutputLine, SavedItem } from "../utils/api";
+import { api } from "../utils/api";
 import ApplicationPanel from "./ApplicationPanel";
 import BrowserConsole from "./BrowserConsole";
 import ElementsPanel from "./ElementsPanel";
@@ -227,26 +228,32 @@ export default function OutputBar({
     return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   };
 
-  const downloadSaved = (item: SavedItem) => {
-    let blob: Blob;
-    if (item.kind === "img") {
-      const m = /^data:([^;,]+)(?:;[^,]*)?,([\s\S]*)$/.exec(item.content);
-      const mime = m ? m[1] : "image/png";
-      const bin = atob((m ? m[2] : item.content).trim());
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-      blob = new Blob([bytes], { type: mime });
-    } else {
-      blob = new Blob([item.content], { type: "text/plain;charset=utf-8" });
+  const downloadSaved = async (item: SavedItem) => {
+    // 保存内容只在前端展示预览, 完整文件从后端下载接口获取。
+    try {
+      const resp = await fetch(api(`/saved/${encodeURIComponent(item.name)}`));
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = item.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      // 降级: 后端下载失败时使用当前预览内容, 避免按钮完全不可用。
+      const blob = new Blob([item.content], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = item.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
     }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = item.name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
   };
 
   const formatTs = (ms: number): string => {

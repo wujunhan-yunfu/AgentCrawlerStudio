@@ -690,7 +690,10 @@ class AgentManager:
     def _ensure_agent(self, session: AgentSession) -> None:
         """为会话惰性构建统一 Agent(首次发消息时), 并绑定独立 checkpointer。"""
         build_chat_model(self.cfg)  # 提前校验 LLM 配置
-        bridge = BrowserBridge(self._stream)
+        bridge = BrowserBridge(
+            self._stream,
+            code_timeout=getattr(self.cfg, "agent_code_timeout", 300.0),
+        )
         session.persist = self._persist_event
         session.compression_audit = self._compression_audit(session)
         session.agent = build_agent(

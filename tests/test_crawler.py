@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -151,10 +152,11 @@ async def test_save_page(env):
     assert "page_" in path and path.endswith(".html")
     assert len(env.saved_items()) == 1
     assert env.saved_items()[0]["kind"] == "page"
-    # 限制截断
+    # 开发模式也不截断页面 HTML: 保存全量
     env.cfg.max_bytes = 20
     path2 = await env.save_page()
     assert path2 != path
+    assert Path(path2).read_text(encoding="utf-8") == "<html><body>hello</body></html>"
 
 
 async def test_save_content_txt(env):
@@ -180,13 +182,24 @@ async def test_save_content_invalid_fmt(env):
 
 
 async def test_save_content_dev_limits(env):
+    # 开发模式截断配置只影响 limit_items; save_content 始终保存全量。
     env.cfg.max_items = 2
     env.cfg.max_bytes = 50
     path = await env.save_content(list(range(100)), "json")
     import json
 
-    content = env.saved_items()[0]["content"]
-    assert len(json.loads(content)) == 2
+    saved = json.loads(Path(path).read_text(encoding="utf-8"))
+    assert len(saved) == 100
+    assert env.saved_items()[0]["size"] == len(Path(path).read_bytes())
+
+
+async def test_save_content_preview_is_capped(env):
+    data = "x" * 5000
+    path = await env.save_content(data)
+    assert Path(path).read_text(encoding="utf-8") == data
+    item = env.saved_items()[0]
+    assert len(item["content"]) < len(data)
+    assert "预览已截断" in item["content"]
 
 
 async def test_save_binary(env):

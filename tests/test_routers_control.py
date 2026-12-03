@@ -29,6 +29,21 @@ async def test_status(client):
     assert body["chrome"] is True
 
 
+async def test_download_saved(client, tmp_path, monkeypatch):
+    import backend.routers.control as cmod
+
+    monkeypatch.setattr(cmod, "SAVED_DIR", tmp_path)
+    (tmp_path / "content_a.txt").write_text("full content", encoding="utf-8")
+    resp = await client.get("/api/v1/saved/content_a.txt")
+    assert resp.status_code == 200
+    assert resp.text == "full content"
+
+    resp2 = await client.get("/api/v1/saved/missing.txt")
+    assert resp2.status_code == 404
+    resp3 = await client.get("/api/v1/saved/..%2Fetc%2Fpasswd")
+    assert resp3.status_code in (400, 404)
+
+
 async def test_pages(client):
     resp = await client.get("/api/v1/pages")
     assert resp.status_code == 200

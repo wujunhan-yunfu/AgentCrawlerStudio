@@ -86,8 +86,10 @@ ANALYZE_JS = r"""
 class BrowserBridge:
     """把后端现有浏览器能力暴露给 Agent, 不改变原有服务层逻辑。"""
 
-    def __init__(self, stream: BrowserStream):
+    def __init__(self, stream: BrowserStream, code_timeout: float = 300.0):
         self.stream = stream
+        # Agent 单次脚本执行上限(秒); 由配置 --agent-code-timeout / 环境变量覆盖。
+        self.code_timeout = max(1.0, float(code_timeout or 300.0))
 
     async def navigate(self, url: str, new_page: bool = False) -> dict:
         result = await self.stream.navigate(url, new_page)
@@ -120,12 +122,13 @@ class BrowserBridge:
     def network_recent(self, limit: int = 50, url_filter: str = "") -> list[dict]:
         return self.stream.network.recent(limit, url_filter)
 
-    async def run_code(self, code: str, timeout: float = 300.0,
+    async def run_code(self, code: str, timeout: float | None = None,
                        login_gate: Any = None,
                        restart: bool = True) -> dict:
         output = self.stream.run_code(
             code, login_gate=login_gate, restart=restart
         )
-        if timeout and timeout > 0:
-            return await asyncio.wait_for(output, timeout=timeout)
+        limit = self.code_timeout if timeout is None else timeout
+        if limit and limit > 0:
+            return await asyncio.wait_for(output, timeout=limit)
         return await output

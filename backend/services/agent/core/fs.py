@@ -7,6 +7,7 @@ agent 的虚拟文件系统根目录 `/` 即本项目 tmp 目录; /agent_saved�
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from deepagents.backends import FilesystemBackend
 
@@ -48,3 +49,36 @@ def agent_sanitize(text: str) -> str:
     """
     real = str(AGENT_TMP_ROOT).rstrip("/")
     return text.replace(real, "")
+
+
+def agent_normalize_path(path: str) -> str:
+    """把真实路径(位于 tmp/ 之下)归一为虚拟路径, 虚拟路径原样返回。
+
+    read_content / search_content 等工具可能收到脚本 print 出来的真实路径,
+    也可能收到工具结果里的虚拟路径; 统一归一后再交给 Agent 虚拟文件系统。
+    """
+    raw = str(path or "").strip()
+    if not raw:
+        return "/"
+    real_root = str(AGENT_TMP_ROOT).rstrip("/")
+    if raw == real_root:
+        return "/"
+    if raw.startswith(real_root + "/"):
+        return raw[len(real_root):] or "/"
+    return raw
+
+
+def agent_saved_summary(items: list[dict[str, Any]] | None) -> str:
+    """把保存结果格式化为「路径 + 大小」清单(不包含内容, 避免撑大上下文)。"""
+    lines: list[str] = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        path = agent_virtual_path(item.get("path") or item.get("name") or "")
+        if not path:
+            continue
+        size = int(item.get("size") or 0)
+        fmt = str(item.get("fmt") or "").strip()
+        hint = f"{size} 字节" + (f", {fmt}" if fmt else "")
+        lines.append(f"- {path} ({hint})")
+    return "\n".join(lines)

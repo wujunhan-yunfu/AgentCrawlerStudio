@@ -34,7 +34,7 @@ def build_save_tools(session: AgentSession) -> list:
         base64 图片字符串(data URI 或纯 base64), 文件后缀从图片 mime 自动读取。
         保存位置: 虚拟文件系统的 /agent_saved/。
         注意: 爬取任务的最终结果数据必须在 browser_run_code 脚本里用内置的
-        save_page()/save_content() 保存(存到 /saved 并随运行结果返回),
+        save_page()/save_content() 保存(存到 /saved, 完整内容只落盘, 工具结果仅返回路径),
         不要用本工具保存爬取数据; 本工具仅用于归档脚本等辅助文本。
 
         Args:
